@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- FH Oszillo: Wellenberg aus einer Wavetable auf schwarzem Bildschirm, rote Wangen -->
+  <rect x="4" y="4" width="248" height="248" rx="56" fill="#131518"/>
+  <path d="M60 4H36C20 12 4 34 4 60v136c0 26 16 48 32 56h24zM196 4h24c16 8 32 30 32 56v136c0 26-16 48-32 56h-24z" fill="#8a2116"/>
+  <rect x="4.5" y="4.5" width="247" height="247" rx="55.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M76 100c13-30 26-30 39 0s26 30 39 0 17-26 26-14" stroke="#fff1e6" stroke-opacity=".3" stroke-width="5"/>
+    <path d="M76 126c10-34 24-36 36-4s28 38 40 6 18-28 28-14" stroke="#fff1e6" stroke-opacity=".55" stroke-width="6"/>
+    <path d="M76 160V120l52 64v-64l52 64" stroke="#ff6a55" stroke-width="10"/>
+  </g>
+</svg>

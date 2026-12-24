@@ -1,0 +1,7 @@
+build/
+build-test/
+.vs/
+*.user
+*.log
+shots/
+PbOszillo.vst3.zip
