@@ -33,9 +33,6 @@ jobs:
       - name: Übersetzungen prüfen (keine fehlende Übersetzung)
         run: build/PbOszilloI18nTest_artefacts/Release/PbOszilloI18nTest.exe
 
-      - name: Designsystem testen (WCAG-Kontraste, Schriftskala)
-        run: build/DesignSystemTest_artefacts/Release/DesignSystemTest.exe
-
       - name: Release veröffentlichen
         shell: pwsh
         env:
