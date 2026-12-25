@@ -223,29 +223,8 @@ namespace pb
 
     File PresetManager::getUserFolder (const File& docs, const String& plugin)
     {
-        // Dokumente\Faderhaus\Presets\<Plugin>; eigene Presets aus dem alten Ordner ziehen einmal um.
-        // Die Plugins hießen dort noch "PB X" statt "FH X", darum zuerst den alten Namen prüfen.
-        const auto folder = docs.getChildFile ("Faderhaus").getChildFile ("Presets").getChildFile (File::createLegalFileName (plugin));
-        if (folder.isDirectory())
-            return folder;
-
-        const auto oldPresets = docs.getChildFile ("Patchbay").getChildFile ("Presets");
-        StringArray oldNames;
-        if (plugin.startsWith ("FH "))
-            oldNames.add ("PB " + plugin.substring (3));
-        oldNames.add (plugin);
-
-        for (const auto& name : oldNames)
-        {
-            const auto old = oldPresets.getChildFile (File::createLegalFileName (name));
-            if (old.isDirectory())
-            {
-                if (folder.getParentDirectory().createDirectory())
-                    old.copyDirectoryTo (folder);
-                break;
-            }
-        }
-        return folder;
+        // Dokumente\Faderhaus\Presets\<Plugin>
+        return docs.getChildFile ("Faderhaus").getChildFile ("Presets").getChildFile (File::createLegalFileName (plugin));
     }
 
     bool PresetManager::saveUser (const String& rawName)

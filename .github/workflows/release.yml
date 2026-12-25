@@ -33,6 +33,12 @@ jobs:
       - name: Übersetzungen prüfen (keine fehlende Übersetzung)
         run: build/PbOszilloI18nTest_artefacts/Release/PbOszilloI18nTest.exe
 
+      - name: Plugin wie in einer DAW laden, spielen und entfernen
+        shell: pwsh
+        run: |
+          & build/PbOszilloHostCheck_artefacts/Release/PbOszilloHostCheck.exe "$PWD/build/PbOszillo_artefacts/Release/VST3/FH Oszillo.vst3"
+          if ($LASTEXITCODE -ne 0) { throw "Host-Prüfung fehlgeschlagen" }
+
       - name: Release veröffentlichen
         shell: pwsh
         env:

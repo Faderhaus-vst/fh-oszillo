@@ -5,7 +5,10 @@ namespace oz::look
 {
     namespace
     {
-        struct Assets
+        // Schriften und Bilder gehören JUCE und müssen weg sein, bevor es sich abmeldet. Als gewöhnliche statische Variable
+        // würden sie erst beim Entladen der DLL gelöscht: Dort legt JUCE für die Bilder noch einmal ein Grafikgerät an, und
+        // Windows bleibt dabei für immer stehen (oder das Programm stürzt beim Beenden ab).
+        struct Assets : juce::DeletedAtShutdown
         {
             juce::Typeface::Ptr face[4], monoFace;
             juce::Image plateTex[3], panelTex;          // Bürstung für helle, dunkle und rote Flächen
@@ -24,6 +27,8 @@ namespace oz::look
                     }
                 return out;
             }
+            static Assets* current;
+            ~Assets() override                      { current = nullptr; }
             Assets()
             {
                 using namespace OszilloAssets;
@@ -36,7 +41,9 @@ namespace oz::look
                 plateTex[0] = overlay (h, 0.72f); plateTex[1] = overlay (h, 0.2f); plateTex[2] = overlay (h, 0.36f); panelTex = overlay (v, 0.66f);
             }
         };
-        const Assets& assets()                      { static const Assets a; return a; }
+        Assets* Assets::current = nullptr;
+        /** Nur im Message-Thread. Nach dem Aufräumen durch JUCE legt die nächste Instanz sie neu an. */
+        const Assets& assets()                      { if (Assets::current == nullptr) Assets::current = new Assets(); return *Assets::current; }
 
         juce::Path rounded (Rect r, float radius)   { juce::Path p; p.addRoundedRectangle (r, radius); return p; }
         juce::ColourGradient vertical (Rect r, Colour a, Colour b) { return { a, 0, r.getY(), b, 0, r.getBottom(), false }; }

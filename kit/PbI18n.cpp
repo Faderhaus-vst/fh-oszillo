@@ -167,11 +167,7 @@ namespace pb
             const auto custom = SystemStats::getEnvironmentVariable ("PB_SETTINGS_FILE", {});
             if (custom.isNotEmpty())
                 return File (custom);
-            // Faderhaus-Datei; solange es sie nicht gibt, die Datei aus dem alten Ordner (Umzug)
-            const auto appData = File::getSpecialLocation (File::userApplicationDataDirectory);
-            const auto now = appData.getChildFile ("Faderhaus").getChildFile ("settings.json");
-            const auto old = appData.getChildFile ("Patchbay").getChildFile ("settings.json");
-            return now.existsAsFile() || ! old.existsAsFile() ? now : old;
+            return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Faderhaus").getChildFile ("settings.json");
         }
 
         Language current()
