@@ -136,7 +136,7 @@ namespace oz
               { { .2f, .6f, .75f, .6f }, { .5f, .8f, .75f, .8f }, { .95f, .7f, .7f, 1.f }, { .7f, .3f, .75f, 1.f } } },
             { "comp", "Compressor", amber, list ("Clean|Glue|Smash"), { "Thresh", "Ratio", "Attack", "Release" }, { .5f, .3f, .1f, .25f }, { Fmt::pct, Fmt::pct, Fmt::ms, Fmt::ms }, "comp",
               { { .65f, .15f, .15f, .28f }, { .5f, .3f, .15f, .3f }, { .2f, .9f, .06f, .2f }, { .35f, .6f, .05f, .16f } } },
-            { "multi", "Multiband", amber, list ("3 bands|OTT"), { "Low", "Mid", "High", "Depth" }, { .5f, .5f, .5f, .4f }, { Fmt::gain, Fmt::gain, Fmt::gain, Fmt::pct }, "bands",
+            { "multi", "Multiband", amber, list ("3 bands|Up + down"), { "Low", "Mid", "High", "Depth" }, { .5f, .5f, .5f, .4f }, { Fmt::gain, Fmt::gain, Fmt::gain, Fmt::pct }, "bands",
               { { .5f, .5f, .52f, .2f }, { .54f, .48f, .56f, .45f }, { .55f, .5f, .6f, 1.f }, { .42f, .6f, .4f, .7f } } },
             { "eq", "EQ", 0xffffc58a, list ("Parametric|Tilt"), { "Low", "Mid", "High", "Gain" }, { .5f, .5f, .5f, .75f }, { Fmt::gain, Fmt::gain, Fmt::gain, Fmt::db }, "eq",
               { { .54f, .48f, .54f, .75f }, { .58f, .44f, .6f, .75f }, { .75f, .3f, .75f, .7f }, { .3f, .65f, .25f, .8f } } },
