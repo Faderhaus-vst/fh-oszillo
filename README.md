@@ -2,6 +2,8 @@
 
 A wavetable synth (VST3 instrument, Windows and Linux) by Faderhaus.
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Z6C22C3YPM)
+
 ![FH Oszillo](docs/screenshot.png)
 
 Part of [Faderhaus](https://github.com/Faderhaus-vst/faderhaus), the free open-source plugin suite. The easiest way to install it is the Faderhaus app.
