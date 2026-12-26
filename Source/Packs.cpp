@@ -145,7 +145,7 @@ namespace oz::packs
                 const std::unique_ptr<juce::InputStream> in (zip.createStreamForEntry (i));
                 juce::MemoryBlock m;
                 if (in == nullptr) return String();
-                in->readIntoMemoryBlock (m, (juce::ssize_t) max + 1);
+                in->readIntoMemoryBlock (m, (int) max + 1);
                 return (juce::int64) m.getSize() <= max ? String::createStringFromData (m.getData(), (int) m.getSize()) : String();
             } });
         }
