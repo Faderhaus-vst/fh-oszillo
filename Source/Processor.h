@@ -16,9 +16,14 @@ namespace oz
         juce::StringArray tags;
         int rating = 0;
         bool user = false;
+        juce::String pack, packName;               // id und Name des Preset-Packs, leer = Werk oder eigenes
         juce::File file;
-        std::function<Patch()> make;               // Werks-Presets
+        std::function<Patch()> make;               // Werks- und Pack-Presets
     };
+    /** Kopfdaten eines Preset-Packs (pack.json), siehe Packs.h und docs/preset-packs.md. */
+    struct PackInfo { juce::String id, name, author, description, version, needs, code; juce::File file; };
+    /** Kategorie, Tags und Beschreibung aus einem gespeicherten Preset. */
+    void readMeta (const juce::XmlElement&, PresetInfo&);
     std::vector<PresetInfo> factoryPresets();
     const juce::StringArray& presetCategories();
     const juce::StringArray& presetTags();
@@ -85,7 +90,9 @@ namespace oz
         bool presetModified() const                 { return ! (patch() == loaded); }
         void loadPreset (int index, bool withUndo = true);
         void stepPreset (int delta);
-        bool savePreset (const juce::String& name, const juce::String& category, const juce::StringArray& tags);
+        /** Speichert den Klang; ein eigenes Preset gleichen Namens wird ersetzt (das alte landet im Papierkorb). */
+        bool savePreset (const juce::String& name, const juce::String& category, const juce::StringArray& tags, const juce::String& description = {});
+        int findUserPreset (const juce::String& name) const;       // -1 = gibt es noch nicht
         bool deletePreset (int index);              // eigenes Preset in den Papierkorb
         int makeHybrid (int a, int b, float amount);    // neues eigenes Preset, liefert den Index
         bool isFavourite (const juce::String& code) const;
@@ -93,6 +100,16 @@ namespace oz
         int rating (const PresetInfo&) const;
         void setRating (const juce::String& code, int);
         static juce::File userFolder();
+
+        // Preset-Packs
+        static juce::File packFolder()              { return userFolder().getChildFile ("Packs"); }
+        const std::vector<PackInfo>& packs() const  { return packList; }
+        /** Liest Presets und Packs neu, wenn sich in den Ordnern etwas geändert hat. */
+        bool rescan();
+        struct Installed { bool ok = false; juce::String pack, name; };
+        /** Pack (.fhpack, .zip) oder einzelnes Preset (.pbpreset) in den Presets-Ordner übernehmen. */
+        Installed install (const juce::File&);
+        bool removePack (const juce::String& id);   // in den Papierkorb
 
         Patch patch() const;
         void setPatch (const Patch&, bool soundOnly);
@@ -139,6 +156,9 @@ namespace oz
 
         std::vector<Patch> history, future;
         std::vector<PresetInfo> bank;
+        std::vector<PackInfo> packList;
+        std::shared_ptr<void> packCache;
+        juce::String bankSignature;
         juce::StringArray favourites;
         std::map<juce::String, int> ratings;
         juce::String curCode, curName;

@@ -28,6 +28,7 @@ int main (int argc, char** argv)
     root.dropdown.setBounds (root.getLocalBounds()); root.dropdown.open ({ 54, 229, 138, 26 }, oz::warpGroups (0), 5, [] (int) {}, {}); root.dropdown.showGroup (3); shot ("dropdown"); root.dropdown.close();
     root.cableStart (oz::Src::lfo, { 540, 668 }); root.cableMove ({ 1019, 345 }); shot ("kabel"); root.cableEnd ({ 0, 0 });
     root.showBrowser (true); shot ("preset-browser");
+    if (! p.packs().empty()) { root.packFilter = p.packs()[0].id; root.showBrowser (true); shot ("preset-pack"); root.packFilter.clear(); }
     root.showBrowser (false); root.dropdown.open ({ 54, 88, 210, 20 }, { { {}, { "Wavetable", "Multisample", "Sample", "Granular", "Spectral" } } }, 0, [] (int) {}, [] (int i) { return i == 0; }); shot ("bald-verfuegbar"); root.dropdown.close();
     // Zeichenlast: 60 Bilder der OSC-Seite mit laufender Note
     root.showBrowser (false); root.showPage (0);

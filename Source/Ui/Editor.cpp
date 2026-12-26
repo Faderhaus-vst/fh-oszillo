@@ -130,10 +130,8 @@ namespace oz
             }
             void mouseDown (const MouseEvent&) override
             {
-                Groups g; auto idx = std::make_shared<std::vector<int>>(); const auto& b = proc.presets(); int cur = -1; const int now = proc.currentPreset(); auto cats = presetCategories(); cats.add ("Init");
-                const auto add = [&] (const String& n, std::function<bool (const PresetInfo&)> ok) { Group q { n, {} }; for (size_t i = 0; i < b.size(); ++i) if (ok (b[i])) { if ((int) i == now) cur = (int) idx->size(); q.items.add (b[i].code + "   " + b[i].name); idx->push_back ((int) i); } if (! q.items.isEmpty()) g.push_back (q); };
-                for (auto& c : cats) add (c, [&] (const PresetInfo& p) { return ! p.user && p.category == c; });
-                add (T ("User"), [] (const PresetInfo& p) { return p.user; });
+                proc.rescan(); auto idx = std::make_shared<std::vector<int>>(); const auto g = presetGroups (proc, true, *idx);
+                const auto it = std::find (idx->begin(), idx->end(), proc.currentPreset()); const int cur = it == idx->end() ? -1 : (int) (it - idx->begin());
                 auto& p = proc; root.menu (*this, g, cur, [&p, idx] (int i) { p.loadPreset ((*idx)[(size_t) i]); });
             }
             String shown; bool dirty = false; int tick = 0;
@@ -205,6 +203,28 @@ namespace oz
         };
     }
 
+    Groups presetGroups (const Processor& p, bool withCodes, std::vector<int>& index)
+    {
+        constexpr int most = 30;                              // mehr passt nicht untereinander: "User 1-30", "User 31-60"
+        Groups g; const auto& b = p.presets();
+        const auto add = [&] (const String& name, const std::function<bool (const PresetInfo&)>& ok)
+        {
+            std::vector<int> hits; for (size_t i = 0; i < b.size(); ++i) if (ok (b[i])) hits.push_back ((int) i);
+            const int n = (int) hits.size();
+            for (int from = 0; from < n; from += most)
+            {
+                const int to = juce::jmin (n, from + most); Group q { n > most ? name + " " + String (from + 1) + "-" + String (to) : name, {} };
+                for (int k = from; k < to; ++k) { const auto& i = b[(size_t) hits[(size_t) k]]; q.items.add (withCodes ? i.code + "   " + i.name : i.name); index.push_back (hits[(size_t) k]); }
+                g.push_back (q);
+            }
+        };
+        auto cats = presetCategories(); if (withCodes) cats.add ("Init");
+        for (auto& c : cats) add (T (c), [&] (const PresetInfo& i) { return ! i.user && i.pack.isEmpty() && i.category == c; });
+        add (T ("User"), [] (const PresetInfo& i) { return i.user; });
+        for (auto& k : p.packs()) add (k.name, [&] (const PresetInfo& i) { return i.pack == k.id; });
+        return g;
+    }
+
     //==============================================================================
     Root::Root (Processor& p) : proc (p), dropdown (*this)
     {
@@ -265,7 +285,22 @@ namespace oz
     void Root::showBrowser (bool on)
     {
         browser.reset(); if (! on) { rebuildPage(); return; }
+        proc.rescan();
         browser = makeBrowser (*this); addAndMakeVisible (*browser); browser->setBounds (28, 75, 1224, 656); dropdown.toFront (false); timerCallback();
+    }
+
+    void Root::install (const juce::StringArray& files)
+    {
+        int presets = 0; juce::StringArray names; String last, bad;
+        for (auto& f : files)
+        {
+            const auto r = proc.install (juce::File (f));
+            if (! r.ok) { bad = juce::File (f).getFileName(); continue; }
+            if (r.pack.isNotEmpty()) { names.add (r.name); last = r.pack; } else ++presets;
+        }
+        if (! names.isEmpty()) packFilter = last; else if (presets > 0) packFilter = {};
+        showBrowser (true);
+        say (bad.isNotEmpty() ? T ("Not a preset pack: {0}").replace ("{0}", bad) : ! names.isEmpty() ? T ("Added: {0}").replace ("{0}", names.joinIntoString (", ")) : T ("{0} presets added").replace ("{0}", String (presets)));
     }
 
     void Root::menu (juce::Component& a, Groups g, int cur, std::function<void (int)> p, std::function<bool (int)> en)
@@ -352,6 +387,12 @@ namespace oz
         setSize (juce::jlimit (800, 2560, proc.uiWidth), juce::jlimit (500, 1600, juce::roundToInt (proc.uiWidth * (double) Root::height / Root::width)));
     }
     Editor::~Editor()                                        { tips->setLookAndFeel (nullptr); tips.reset(); setLookAndFeel (nullptr); }
+    bool Editor::isInterestedInFileDrag (const juce::StringArray& files)
+    {
+        for (auto& f : files) if (juce::File::createFileWithoutCheckingPath (f).hasFileExtension ("fhpack;zip;pbpreset")) return true;
+        return false;
+    }
+    void Editor::filesDropped (const juce::StringArray& files, int, int) { root.install (files); }
     void Editor::resized()
     {
         root.setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) Root::width));

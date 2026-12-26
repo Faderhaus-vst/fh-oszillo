@@ -2,6 +2,7 @@
 // Zustand, Rückgängig und alle Presets.   PbOszilloTest.exe [Ordner]  schreibt zusätzlich jedes Preset als WAV.
 
 #include "Processor.h"
+#include "Packs.h"
 #include "PbTest.h"
 #include "UiTest.h"
 #include <juce_dsp/juce_dsp.h>
@@ -287,6 +288,48 @@ int main (int argc, char** argv)
         }
         r.check (oz::presetErrors().isEmpty(), "keine unbekannten Namen in den Presets " + oz::presetErrors().joinIntoString (", "));
         r.check (n == 22, String (n) + " Werks-Presets (21 und Init)");
+    }
+
+    //--- Preset-Packs ---
+    {
+        auto p = fresh(); p->savePreset ("Pack Source", "Leads", { "Bright" }, "Text <&> \"mit\" Sonderzeichen");
+        const auto file = Processor::userFolder().getChildFile ("Pack Source.pbpreset"); const auto text = file.loadFileAsString();
+        const auto zip = [] (const String& name, const std::vector<std::pair<String, String>>& files)
+        {
+            const auto f = File::getSpecialLocation (File::tempDirectory).getChildFile (name); f.deleteFile();
+            ZipFile::Builder b; for (auto& [path, content] : files) b.addEntry (new MemoryInputStream (content.toRawUTF8(), content.getNumBytesAsUTF8(), true), 9, path, Time::getCurrentTime());
+            FileOutputStream o (f); b.writeToStream (o, nullptr); return f;
+        };
+        const auto info = [] (const String& v, const String& extra = {}) { return "{ \"id\": \"test-pack\", \"name\": \"Test Pack\", \"author\": \"Tester\", \"code\": \"TST\", \"version\": \"" + v + "\"" + extra + " }"; };
+        const auto count = [&] { int n = 0; for (auto& i : p->presets()) n += i.pack == "test-pack"; return n; };
+        const auto one = zip ("Test Pack.zip", { { "ordner/pack.json", info ("1.9") }, { "ordner/presets/One.pbpreset", text }, { "ordner/presets/Two.pbpreset", text }, { "ordner/presets/kaputt.pbpreset", "<OSZILLO><P" }, { "fremd.pbpreset", text } });
+        const auto res = p->install (one);
+        r.check (res.ok && res.pack == "test-pack" && count() == 2 && p->packs().size() == 1 && Processor::packFolder().getChildFile ("test-pack.fhpack").existsAsFile(), "Pack uebernommen: " + String (count()) + " Presets, kaputtes und fremdes uebersprungen");
+        int at = -1; for (size_t i = 0; i < p->presets().size(); ++i) if (p->presets()[i].name == "Two") at = (int) i;
+        const auto x = at >= 0 ? p->presets()[(size_t) at] : oz::PresetInfo(); p->loadPreset (at);
+        r.check (x.code == "TST 002" && x.category == "Leads" && x.author == "Tester" && x.tags.contains ("Bright") && x.description.contains ("<&>") && p->presetName() == "Two" && ! p->presetModified(), "Pack-Preset geladen: " + x.code + " " + x.name);
+        p->setFavourite (x.code, true); r.check (! p->deletePreset (at), "Pack-Preset laesst sich nicht einzeln loeschen");
+        auto q = fresh(); int n = 0; for (auto& i : q->presets()) n += i.pack == "test-pack" && (i.name != "Two" || q->isFavourite (i.code)); r.check (n == 2, "neue Instanz zeigt das Pack und den Favoriten");
+        MemoryBlock mb; p->getStateInformation (mb); q->setStateInformation (mb.getData(), (int) mb.getSize()); r.check (q->currentPreset() >= 0 && q->presets()[(size_t) q->currentPreset()].name == "Two", "Projekt findet das Pack-Preset wieder");
+
+        // Datei von Hand (oder durch die App) in den Ordner gelegt
+        zip ("neu.fhpack", { { "pack.json", info ("1.10", ", \"requires\": \"99.0\"") }, { "presets/Three.pbpreset", text } }).copyFileTo (Processor::packFolder().getChildFile ("anders.fhpack"));
+        r.check (p->rescan() && count() == 1 && p->packs().size() == 1 && p->packs()[0].version == "1.10" && ! p->rescan(), "abgelegte neuere Version erscheint von selbst, 1.10 schlaegt 1.9");
+        const auto t0 = Time::getMillisecondCounterHiRes(); for (int i = 0; i < 20; ++i) p->rescan(); r.check (true, "Nachsehen kostet " + String ((Time::getMillisecondCounterHiRes() - t0) / 20, 2) + " ms");
+
+        // Unbrauchbares
+        String deep; for (int i = 0; i < 40000; ++i) deep << "<a x='/>'>"; String json; for (int i = 0; i < 5000; ++i) json << "[";
+        const auto user = [&] { int k = 0; for (auto& i : p->presets()) k += i.user; return k; }; const int before = user();
+        const auto junk = File::getSpecialLocation (File::tempDirectory).getChildFile ("junk.fhpack"); junk.replaceWithText ("kein Archiv");
+        r.check (! p->install (junk).ok && ! p->install (zip ("a.fhpack", { { "pack.json", json }, { "x.pbpreset", text } })).ok && ! p->install (zip ("b.fhpack", { { "pack.json", info ("1") }, { "x.pbpreset", "<OSZILLO>" + deep } })).ok
+                 && ! p->install (zip ("c.fhpack", { { "pack.json", info ("1").replace ("test-pack", "../boese") }, { "x.pbpreset", text } })).ok && oz::packs::parsePreset ("<!DOCTYPE a [<!ENTITY b 'c'>]><OSZILLO/>") == nullptr && user() == before, "Kein Archiv, verschachteltes JSON und XML, falsche id: abgelehnt");
+        r.check (p->install (file).ok && user() == before, "eigene Datei noch einmal uebernehmen legt nichts doppelt an");
+        r.check (p->savePreset ("Pack Source", "Bass", {}, "neu") && user() == before && p->presets()[(size_t) p->currentPreset()].category == "Bass" && p->presets()[(size_t) p->currentPreset()].description == "neu", "eigenes Preset ersetzt");
+
+        // Ordner als Pack
+        const auto dir = Processor::packFolder().getChildFile ("offen"); dir.getChildFile ("presets").createDirectory(); dir.getChildFile ("pack.json").replaceWithText (info ("2").replace ("test-pack", "offen").replace ("Test Pack", "Offen")); file.copyFileTo (dir.getChildFile ("presets/Four.pbpreset"));
+        r.check (p->rescan() && p->packs().size() == 2, "Ordner mit pack.json gilt als Pack");
+        Processor::packFolder().deleteRecursively(); file.deleteFile(); r.check (p->rescan() && p->packs().empty() && count() == 0, "geloeschte Packs verschwinden");
     }
     uitest::run (r);
     return r.finish();

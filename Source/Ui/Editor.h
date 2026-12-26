@@ -51,6 +51,11 @@ namespace oz
         void showBrowser (bool);
         int page() const                                     { return pageIndex; }
         bool browserOpen() const                             { return browser != nullptr; }
+        /** Packs und Presets übernehmen und im Browser zeigen. */
+        void install (const juce::StringArray& files);
+        void say (const juce::String& text)                  { notice = text; noticeEnd = juce::Time::getMillisecondCounter() + 8000; }
+        juce::String message() const                         { return juce::Time::getMillisecondCounter() < noticeEnd ? notice : juce::String(); }
+        juce::String packFilter;                             // Browser: leer = alles, "-" = Werk, sonst die id
         void rebuildPage();                                  // Inhalt hat sich grundlegend geändert
 
         // Modulationskabel
@@ -77,16 +82,22 @@ namespace oz
         Knob* knobAt (juce::Point<float>);
         Back back; juce::OwnedArray<juce::Component> header;
         std::unique_ptr<Page> current, browser;
-        int pageIndex = 0;
+        int pageIndex = 0; juce::String notice; juce::uint32 noticeEnd = 0;
         juce::Component::SafePointer<Knob> hot;
     };
 
-    struct Editor : juce::AudioProcessorEditor
+    /** Liste der Presets für eine Aufklappliste: Kategorien, eigene, Packs. index bekommt zu jedem Eintrag die Preset-Nummer. */
+    Groups presetGroups (const Processor&, bool withCodes, std::vector<int>& index);
+
+    struct Editor : juce::AudioProcessorEditor, juce::FileDragAndDropTarget
     {
         explicit Editor (Processor&);
         ~Editor() override;
         void resized() override;
         void paint (juce::Graphics& g) override              { g.fillAll (juce::Colour (0xff141517)); }
+        // Preset-Packs und Presets auf das Fenster ziehen
+        bool isInterestedInFileDrag (const juce::StringArray&) override;
+        void filesDropped (const juce::StringArray&, int, int) override;
         struct Lnf; std::unique_ptr<Lnf> lnf;
         Processor& proc; Root root;
         std::unique_ptr<juce::TooltipWindow> tips;

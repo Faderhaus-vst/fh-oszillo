@@ -17,6 +17,7 @@ Part of [Faderhaus](https://github.com/Faderhaus-vst/faderhaus), the free open-s
 - **Effects**: main chain and 2 buses with 8 slots each, 15 effects
 - **Playing**: poly, mono, legato, glide, per-voice random and voice sequence, scales
 - **Presets**: 21 factory presets, browser with search, tags, ratings and hybrids, undo and redo
+- **Your own presets and preset packs**: save sounds with category, tags and description. Drop a `.fhpack` file onto the window and its presets show up right away ([format](docs/preset-packs.md))
 
 English by default, German can be set in the Faderhaus app.
 

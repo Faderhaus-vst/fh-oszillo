@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "../Packs.h"
 #include <juce_dsp/juce_dsp.h>
 
 namespace oz
@@ -1143,10 +1144,10 @@ namespace oz
                     static const char* h[] { "Fav", "Code", "Name", "Category", "Tags", "Rating" }; for (int i = 0; i < 6; ++i) engraved (g, T (h[i]), { 288 + List::col (i), 42, 100, 13 }, 8.5f, dim);
                     look::screen (g, { 924, 46, 268, 74 });
                     engraved (g, T ("Hybridize") + dot + T ("mix two presets into a new one"), { 920, 262, 280, 12 }, 9, dim); engraved (g, T ("Save the current sound"), { 920, 382, 280, 12 }, 9, dim);
-                    look::screen (g, { 924, 402, 268, 28 });
+                    look::screen (g, { 924, 402, 268, 28 }); look::screen (g, { 924, 480, 268, 28 }); engraved (g, T ("Preset packs"), { 26, 562, 200, 12 }, 9, dim);
                 };
                 view.setViewedComponent (&list, false); addAndMakeVisible (view);
-                for (auto* e : { &search, &name })
+                for (auto* e : { &search, &name, &text })
                 {
                     addAndMakeVisible (e); e->setFont (mono (13)); e->setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack); e->setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack); e->setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
                     e->setColour (juce::TextEditor::textColourId, digit); e->setColour (juce::CaretComponent::caretColourId, digit); e->setColour (juce::TextEditor::highlightColourId, digit.withAlpha (.3f)); e->applyColourToAllText (digit); e->setIndents (2, 6);
@@ -1154,56 +1155,106 @@ namespace oz
                 }
                 search.setTextToShowWhenEmpty (T ("Search name, category or tag"), digit.withAlpha (.5f)); search.onTextChange = [this] { refresh(); };
                 name.setTextToShowWhenEmpty (T ("Name"), digit.withAlpha (.5f)); name.onReturnKey = [this] { save(); };
+                text.setTextToShowWhenEmpty (T ("Description"), digit.withAlpha (.5f)); text.setInputRestrictions (300); text.onReturnKey = [this] { save(); };
+                fill();
             }
             ~Browser() override                               { view.setViewedComponent (nullptr, false); }
             const PresetInfo& selected() const                { return root.proc.presets()[(size_t) juce::jlimit (0, (int) root.proc.presets().size() - 1, sel)]; }
             bool inFolder (const PresetInfo& p, const String& f) const { return f == T ("All presets") || (f == T ("Favorites") ? root.proc.isFavourite (p.code) : f == T ("User") ? p.user : p.category == f); }
+            bool inPack (const PresetInfo& p) const           { const auto& f = root.packFilter; return f.isEmpty() || (f == "-" ? p.pack.isEmpty() && ! p.user : p.pack == f); }
+            const PackInfo* pack() const                      { for (auto& k : root.proc.packs()) if (k.id == root.packFilter) return &k; return nullptr; }
+            String packText (const String& id) const          { if (id.isEmpty()) return T ("All"); if (id == "-") return T ("Built in"); for (auto& k : root.proc.packs()) if (k.id == id) return k.name; return {}; }
+            /** Presets und Packs, die inzwischen dazugekommen sind; die Auswahl bleibt. */
+            void rescan()
+            {
+                const auto a = selected(); const auto b = root.proc.presets()[(size_t) juce::jlimit (0, (int) root.proc.presets().size() - 1, other)];
+                if (! root.proc.rescan()) return;
+                const auto find = [this] (const PresetInfo& p) { const auto& l = root.proc.presets(); for (size_t i = 0; i < l.size(); ++i) if (l[i].name == p.name && l[i].pack == p.pack && l[i].user == p.user) return (int) i; return 0; };
+                sel = find (a); other = find (b); if (root.packFilter.length() > 1 && pack() == nullptr) root.packFilter.clear();
+                refresh();
+            }
+            /** Name, Kategorie und Beschreibung des gewählten eigenen Presets zum Weiterbearbeiten eintragen. */
+            void fill()
+            {
+                const auto& p = selected();
+                if (p.user) { name.setText (p.name, false); text.setText (p.description, false); saveCategory = p.category; filled = p.name; }
+                else if (filled.isNotEmpty() && name.getText() == filled) { name.clear(); text.clear(); filled.clear(); }
+            }
+            void addPack()
+            {
+                chooser = std::make_unique<juce::FileChooser> (T ("Add preset pack"), juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"), "*.fhpack;*.zip;*.pbpreset");
+                chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems, [r = juce::Component::SafePointer<Root> (&root)] (const juce::FileChooser& c)
+                {
+                    juce::StringArray f; for (auto& x : c.getResults()) f.add (x.getFullPathName());
+                    if (r != nullptr && ! f.isEmpty()) juce::MessageManager::callAsync ([r, f] { if (r != nullptr) r->install (f); });   // erst danach: install baut den Browser neu
+                });
+            }
             void refresh()
             {
                 found.clear(); const auto q = search.getText().trim();
                 const auto& bank = root.proc.presets();
                 for (size_t i = 0; i < bank.size(); ++i)
                 {
-                    const auto& p = bank[i]; bool ok = inFolder (p, category) && (q.isEmpty() || (p.code + " " + p.name + " " + p.category + " " + p.tags.joinIntoString (" ")).containsIgnoreCase (q));
+                    const auto& p = bank[i]; bool ok = inFolder (p, category) && inPack (p) && (q.isEmpty() || (p.code + " " + p.name + " " + p.category + " " + p.packName + " " + p.tags.joinIntoString (" ")).containsIgnoreCase (q));
                     for (auto& t : tags) ok = ok && p.tags.contains (t);
                     if (ok) found.push_back ((int) i);
                 }
                 list.setSize (600, juce::jmax (1, (int) (List::rowH * (float) found.size()))); list.repaint(); repaint();
             }
-            void load()                                       { root.proc.loadPreset (sel); }
+            void load()                                       { root.proc.loadPreset (sel); fill(); }
             void save()
             {
                 if (name.getText().trim().isEmpty()) { name.grabKeyboardFocus(); return; }
-                juce::StringArray t (tags); if (root.proc.savePreset (name.getText(), saveCategory, t)) { sel = juce::jmax (0, root.proc.currentPreset()); category = T ("User"); search.clear(); name.clear(); refresh(); }
+                juce::StringArray t (tags); const int old = root.proc.findUserPreset (name.getText()); if (old >= 0 && t.isEmpty()) t = root.proc.presets()[(size_t) old].tags;
+                if (! root.proc.savePreset (name.getText(), saveCategory, t, text.getText())) { root.say (T ("Could not save the preset")); return; }
+                sel = juce::jmax (0, root.proc.currentPreset()); category = T ("User"); root.packFilter.clear(); search.clear(); fill(); refresh();
             }
             struct Info : Live
             {
                 Info (Root& r, Browser& x) : Live (r), b (x) {}
-                void poll() override                          { const auto k = b.selected().code + b.selected().name; if (k != shown) { shown = k; repaint(); } }
+                void poll() override                          { if (++tick % 30 == 0) b.rescan(); const auto& p = b.selected(); const auto k = p.code + p.name + p.pack + p.description + p.tags.joinIntoString (","); if (k != shown) { shown = k; repaint(); } }
                 void paint (Graphics& g) override
                 {
                     const auto& p = b.selected();
                     look::text (g, p.code + dot + p.category, { 16, 14, 250, 16 }, mono (12), digit.withAlpha (.8f)); for (float a : { .25f, 1.0f }) look::text (g, p.name.toUpperCase(), { 16, 34, 256, 24 }, mono (20), digit.withAlpha (a));
-                    g.setColour (ink); g.setFont (font (12.5f, medium)); g.drawFittedText (p.user ? T ("Your own preset.") : T (p.description), { 4, 90, 276, 52 }, C::topLeft, 3, 1.0f);
-                    look::text (g, T ("By") + " " + (p.user ? T ("you") : p.author) + (p.tags.isEmpty() ? String() : dot + p.tags.joinIntoString (", ")), { 4, 144, 276, 16 }, font (11.5f, medium), soft);
+                    g.setColour (ink); g.setFont (font (12.5f, medium)); g.drawFittedText (describe (p), { 4, 90, 276, 52 }, C::topLeft, 3, 1.0f);
+                    look::text (g, T ("By") + " " + (p.user ? T ("you") : p.author) + (p.packName.isEmpty() ? String() : dot + p.packName) + (p.tags.isEmpty() ? String() : dot + p.tags.joinIntoString (", ")), { 4, 144, 276, 16 }, font (11.5f, medium), soft);
                 }
-                Browser& b; String shown;
+                String describe (const PresetInfo& p) const
+                {
+                    if (p.user) return p.description.isEmpty() ? T ("Your own preset.") : p.description;
+                    if (p.pack.isEmpty()) return T (p.description);
+                    for (auto& k : proc.packs()) if (k.id == p.pack && packs::compareVersions (k.needs, JucePlugin_VersionString) > 0) return T ("This pack needs FH Oszillo {0} or newer.").replace ("{0}", k.needs);
+                    return p.description;
+                }
+                Browser& b; String shown; int tick = 0;
             };
             void layout() override
             {
                 items.clear(); auto& p = root.proc;
-                search.setBounds (52, 48, 198, 27); name.setBounds (930, 403, 256, 27); view.setBounds (288, 58, 606, 556);
+                search.setBounds (52, 48, 198, 27); name.setBounds (930, 403, 256, 27); text.setBounds (930, 481, 256, 27); view.setBounds (288, 58, 606, 556);
                 StringArray f { T ("All presets"), T ("Favorites"), T ("User") }; f.addArray (presetCategories()); f.add ("Init");
                 for (int i = 0; i < f.size(); ++i)
                 {
                     const auto n = f[i]; const float ind = i < 3 ? 0.0f : 12.0f; auto& k = own (new Key (root, Key::Style::name, n)); k.pressedLook = true; k.on = [this, n] { return category == n; }; k.click = [this, n] { category = n; refresh(); };
-                    k.value = [this, n] { int c = 0; for (auto& q : root.proc.presets()) c += inFolder (q, n); return n + "  (" + String (c) + ")"; }; at (k, 26 + ind, 100 + 29.5f * (float) i, 230 - ind, 28);
+                    k.value = [this, n] { int c = 0; for (auto& q : root.proc.presets()) c += inFolder (q, n) && inPack (q); return n + "  (" + String (c) + ")"; }; at (k, 26 + ind, 100 + 29.5f * (float) i, 230 - ind, 28);
                 }
                 float x = 0, y = 448;
                 for (auto& t : presetTags()) { const float w = look::width (font (9, bold, .12f), upper (T (t))) + 26; if (x + w > 232) { x = 0; y += 27; } auto& k = own (new Key (root, Key::Style::led, t)); k.colour = lfo; k.on = [this, t] { return tags.contains (t); }; k.click = [this, t] { if (tags.contains (t)) tags.removeString (t); else tags.add (t); refresh(); }; at (k, 26 + x, y, w, 25); x += w + 2; }
 
                 at (own (new OscPage::Head (root, [this] { return category + (tags.isEmpty() ? String() : dot + tags.joinIntoString (" + ")) + dot + T ("{0} found").replace ("{0}", String ((int) found.size())); }, red)), 289, 18, 560, 20);
                 at (own (new Info (root, *this)), 920, 46, 284, 164);
+                auto& pk = own (new Key (root, Key::Style::menu, "Pack")); auto* pks = &pk; pk.value = [this] { return packText (root.packFilter); }; at (pk, 26, 577, 230, 28);
+                pk.click = [this, pks]
+                {
+                    auto ids = std::make_shared<StringArray> (StringArray { "", "-" }); for (auto& k : root.proc.packs()) ids->add (k.id);
+                    StringArray t; for (auto& id : *ids) { int c = 0; for (auto& q : root.proc.presets()) c += id.isEmpty() || (id == "-" ? q.pack.isEmpty() && ! q.user : q.pack == id); t.add (packText (id) + "  (" + String (c) + ")"); }
+                    root.menu (*pks, { { {}, t } }, ids->indexOf (root.packFilter), [this, ids] (int i) { root.packFilter = (*ids)[i]; category = T ("All presets"); refresh(); });
+                };
+                auto& ad = own (new Key (root, Key::Style::plain, "Add pack")); ad.setTooltip (T ("Or drop the .fhpack file onto the window")); ad.click = [this] { addPack(); }; at (ad, 26, 607, 140, 28);
+                auto& rm = own (new Key (root, Key::Style::plain, "Remove")); rm.setTooltip (T ("Moves the chosen pack to the recycle bin")); rm.value = [this, &rm] { rm.setEnabled (pack() != nullptr); return T ("Remove"); }; at (rm, 168, 607, 88, 28);
+                rm.click = [this] { if (pack() == nullptr) return; const auto id = root.packFilter; const auto n = pack()->name; root.packFilter.clear(); const bool ok = root.proc.removePack (id); root.say ((ok ? T ("Removed: {0}") : T ("Could not remove: {0}")).replace ("{0}", n)); sel = juce::jmax (0, root.proc.currentPreset()); other = 0; refresh(); };
+
                 auto& close = own (new Key (root, Key::Style::plain, "Close")); close.px = 10.5f; close.click = [this] { root.showBrowser (false); }; at (close, 1140, 17, 62, 24);
                 auto& lo = own (new Key (root, Key::Style::plain, "Load preset")); lo.px = 12.5f; lo.click = [this] { load(); }; at (lo, 920, 218, 104, 31);
                 auto& au = own (new Key (root, Key::Style::led, "Auto-load")); au.colour = lfo; au.on = [this] { return autoPlay; }; au.click = [this] { autoPlay = ! autoPlay; }; at (au, 1028, 220, 92, 27);
@@ -1211,21 +1262,21 @@ namespace oz
                 auto& mw = own (new Key (root, Key::Style::menu, "Mix with")); auto* self = &mw; at (mw, 920, 278, 276, 31); mw.value = [this] { const auto& b = root.proc.presets(); return b[(size_t) juce::jlimit (0, (int) b.size() - 1, other)].name; };
                 mw.click = [this, self]
                 {
-                    Groups g; auto idx = std::make_shared<std::vector<int>>(); const auto& b = root.proc.presets(); auto cats = presetCategories(); int cur = -1;
-                    const auto add = [&] (const String& nm, std::function<bool (const PresetInfo&)> ok) { Group q { nm, {} }; for (size_t i = 0; i < b.size(); ++i) if (ok (b[i])) { if ((int) i == other) cur = (int) idx->size(); q.items.add (b[i].name); idx->push_back ((int) i); } if (! q.items.isEmpty()) g.push_back (q); };
-                    for (auto& c : cats) add (c, [&] (const PresetInfo& q) { return ! q.user && q.category == c; });
-                    add (T ("User"), [] (const PresetInfo& q) { return q.user; });
+                    auto idx = std::make_shared<std::vector<int>>(); const auto g = presetGroups (root.proc, false, *idx);
+                    const auto it = std::find (idx->begin(), idx->end(), other); const int cur = it == idx->end() ? -1 : (int) (it - idx->begin());
                     root.menu (*self, g, cur, [this, idx] (int i) { other = (*idx)[(size_t) i]; });
                 };
                 auto& am = own (new Field (root, "AMOUNT", [this] { return String (juce::roundToInt (amount * 100)) + "%"; })); am.get = [this] { return amount; }; am.set = [this] (float v) { amount = v; }; am.step = .05f; am.def = .5f; am.undoable = false; at (am, 920, 312, 90, 38);
-                auto& mk = own (new Key (root, Key::Style::plain, "Create hybrid")); mk.px = 12.5f; mk.click = [this] { const int i = root.proc.makeHybrid (sel, other, amount); if (i >= 0) { sel = i; category = T ("User"); refresh(); } }; at (mk, 1016, 321, 180, 31);
+                auto& mk = own (new Key (root, Key::Style::plain, "Create hybrid")); mk.px = 12.5f; mk.click = [this] { const int i = root.proc.makeHybrid (sel, other, amount); if (i >= 0) { sel = i; category = T ("User"); root.packFilter.clear(); fill(); refresh(); } }; at (mk, 1016, 321, 180, 31);
                 auto& sc = own (new Key (root, Key::Style::menu, "Category")); auto* ss = &sc; sc.value = [this] { return saveCategory; }; sc.click = [this, ss] { root.menu (*ss, { { {}, presetCategories() } }, presetCategories().indexOf (saveCategory), [this] (int i) { saveCategory = presetCategories()[i]; }); }; at (sc, 920, 438, 160, 31);
                 auto& sv = own (new Key (root, Key::Style::plain, "Save preset")); sv.px = 12.5f; sv.setTooltip (T ("The lit tags on the left are saved with it")); sv.click = [this] { save(); }; at (sv, 1084, 438, 112, 31);
-                at (own (new MixPage::Sub (root, [&p] { int u = 0, fv = 0; for (auto& q : p.presets()) { u += q.user; fv += p.isFavourite (q.code); } return T ("{0} presets, {1} favorites, {2} of your own").replace ("{0}", String ((int) p.presets().size())).replace ("{1}", String (fv)).replace ("{2}", String (u)); })), 920, 614, 276, 16);
+                sv.value = [this] { return root.proc.findUserPreset (name.getText()) >= 0 ? T ("Replace") : T ("Save preset"); };
+                auto& of = own (new Key (root, Key::Style::plain, "Open preset folder")); of.setTooltip (T ("Your presets are files you can copy, share or put into a pack")); of.click = [] { auto f = Processor::userFolder(); f.createDirectory(); f.startAsProcess(); }; at (of, 920, 518, 276, 31);
+                at (own (new MixPage::Sub (root, [this, &p] { if (const auto m = root.message(); m.isNotEmpty()) return m; int u = 0, fv = 0; for (auto& q : p.presets()) { u += q.user; fv += p.isFavourite (q.code); } return T ("{0} presets, {1} favorites, {2} of your own").replace ("{0}", String ((int) p.presets().size())).replace ("{1}", String (fv)).replace ("{2}", String (u)); })), 920, 614, 276, 16);
                 if (list.getHeight() <= 1) refresh();
             }
-            List list; Scroll view; juce::TextEditor search, name;
-            String category, saveCategory { "Pads" }; StringArray tags; std::vector<int> found; int sel = 0, other = 15; bool autoPlay = true; float amount = .5f;
+            List list; Scroll view; juce::TextEditor search, name, text; std::unique_ptr<juce::FileChooser> chooser;
+            String category, saveCategory { "Pads" }, filled; StringArray tags; std::vector<int> found; int sel = 0, other = 15; bool autoPlay = true; float amount = .5f;
         };
     }
 

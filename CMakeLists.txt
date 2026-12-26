@@ -25,7 +25,7 @@ pb_add_plugin(PbOszillo
     CODE        Oszl
     SYNTH
     CATEGORIES  Instrument Synth
-    SOURCES     Source/Params.cpp Source/Presets.cpp Source/Processor.cpp
+    SOURCES     Source/Params.cpp Source/Presets.cpp Source/Packs.cpp Source/Processor.cpp
                 Source/Dsp/Wavetables.cpp Source/Dsp/Filter.cpp Source/Dsp/Fx.cpp Source/Dsp/Engine.cpp
                 Source/Ui/Look.cpp Source/Ui/Widgets.cpp Source/Ui/Pages.cpp Source/Ui/Editor.cpp
     STRINGS     Source/Strings.cpp)
@@ -37,7 +37,9 @@ endif()
 # Messprogramm (Kern, Processor, Zustand) und Bilder aller Seiten; HostCheck lädt das gebaute Bundle wie eine DAW
 add_executable(PbOszilloTest Tests/OszilloTest.cpp)
 add_executable(PbOszilloShots Tools/Shots.cpp)
-foreach(tool PbOszilloTest PbOszilloShots)
+# Schreibt die Presets des Packs "Night Shift" als Dateien (Repo oszillo-presets)
+add_executable(PbOszilloStarterPack EXCLUDE_FROM_ALL Tools/StarterPack.cpp)
+foreach(tool PbOszilloTest PbOszilloShots PbOszilloStarterPack)
     target_link_libraries(${tool} PRIVATE PbOszillo)
     target_compile_definitions(${tool} PRIVATE $<TARGET_PROPERTY:PbOszillo,COMPILE_DEFINITIONS>)
     target_include_directories(${tool} PRIVATE $<TARGET_PROPERTY:PbOszillo,INCLUDE_DIRECTORIES>)

@@ -82,6 +82,16 @@ namespace uitest
         bool trash = true; while (trash && p.presets().back().user) trash = p.deletePreset ((int) p.presets().size() - 1);
         if (trash) r.check (p.presets().size() == before, "eigene Presets in den Papierkorb gelegt");
         else std::printf ("%s", "  [ -- ] kein Papierkorb auf diesem System");
+        // Preset-Pack auf das Fenster ziehen, filtern, wieder entfernen
+        {
+            p.savePreset ("Drop Me", "Keys", {}); const auto f = Processor::userFolder().getChildFile ("Drop Me.pbpreset"), z = File::getSpecialLocation (File::tempDirectory).getChildFile ("drop.fhpack"); z.deleteFile();
+            { ZipFile::Builder b; const String j ("{ \"id\": \"drop\", \"name\": \"Drop Pack\" }"); b.addEntry (new MemoryInputStream (j.toRawUTF8(), j.getNumBytesAsUTF8(), true), 9, "pack.json", Time::getCurrentTime()); b.addFile (f, 9, "presets/Dropped.pbpreset"); FileOutputStream o (z); b.writeToStream (o, nullptr); }
+            auto* e = static_cast<oz::Editor*> (ed.get()); r.check (e->isInterestedInFileDrag ({ z.getFullPathName() }) && ! e->isInterestedInFileDrag ({ "x.wav" }), "Fenster nimmt Packs an, WAV nicht");
+            e->filesDropped ({ z.getFullPathName() }, 0, 0); r.check (root.browserOpen() && root.packFilter == "drop" && root.message().contains ("Drop Pack"), "abgelegtes Pack ist im Browser gewaehlt: " + root.message());
+            m.click (500, 146); r.check (p.presetName() == "Dropped", "Klick laedt das einzige Preset des Packs: " + p.presetName());
+            m.click (150, 666); r.check (root.dropdown.isVisible() && root.dropdown.rows.size() == 3, "Pack-Liste: Alle, Eingebaut, Drop Pack"); root.dropdown.close();
+            m.click (240, 696); r.check (p.packs().empty() || ! trash, "Pack entfernt: " + root.message()); f.deleteFile(); Processor::packFolder().deleteRecursively(); p.rescan(); root.showBrowser (false);
+        }
         // Tastatur
         m.click (330, 780); r.check (p.midiActivity.load() == 0, "Klick auf die Tastatur ohne Audio bleibt folgenlos");
         ed->setSize (1920, 1200); r.check (std::abs (root.getTransform().getScaleFactor() - 1.5f) < .01f, "Fenster auf 1920 x 1200 skaliert");

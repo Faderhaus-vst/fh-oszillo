@@ -1,4 +1,5 @@
 #include "Processor.h"
+#include "Packs.h"
 #include "Ui/Editor.h"
 
 using juce::String;
@@ -17,6 +18,7 @@ namespace oz
             addParameter (p.release());
         }
         engine.setParameters (raw);
+        packCache = packs::hold();
         readBank();
         loadPreset (0, false);
         startTimerHz (30);
@@ -293,23 +295,52 @@ namespace oz
         return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Faderhaus/Presets/FH Oszillo");
     }
 
+    void readMeta (const juce::XmlElement& xml, PresetInfo& i)
+    {
+        i.category = xml.getStringAttribute ("category", "Pads");
+        if (! presetCategories().contains (i.category)) i.category = "Pads";
+        i.tags.addTokens (xml.getStringAttribute ("tags"), ",", ""); i.tags.trim(); i.tags.removeEmptyStrings();
+        i.description = xml.getStringAttribute ("description").substring (0, 300);
+    }
+
+    bool Processor::rescan()
+    {
+        if (packs::signature (userFolder()) == bankSignature) return false;
+        readBank();
+        return true;
+    }
+
     void Processor::readBank()
     {
+        bankSignature = packs::signature (userFolder());
         bank = factoryPresets();
         auto files = userFolder().findChildFiles (juce::File::findFiles, false, "*.pbpreset");
         files.sort();
         int n = 0;
         for (auto& f : files)
-            if (const auto xml = juce::parseXML (f); xml != nullptr && xml->hasTagName ("OSZILLO"))
+            if (const auto xml = packs::parsePreset (f.loadFileAsString()))
             {
                 PresetInfo i;
                 i.user = true; i.file = f; i.author = "you";
                 i.code = "USER " + String (++n).paddedLeft ('0', 3);
                 i.name = f.getFileNameWithoutExtension();
-                i.category = xml->getStringAttribute ("category", "Pads");
-                i.tags.addTokens (xml->getStringAttribute ("tags"), ",", ""); i.tags.removeEmptyStrings();
+                readMeta (*xml, i);
                 bank.push_back (i);
             }
+
+        packList.clear();
+        juce::StringArray codes; for (auto& p : bank) codes.add (p.code);
+        for (auto& pack : packs::scan (packFolder()))
+        {
+            packList.push_back (pack->info);
+            int number = 0;
+            for (auto i : pack->presets)
+            {
+                do i.code = pack->info.code + " " + String (++number).paddedLeft ('0', 3); while (codes.contains (i.code));
+                codes.add (i.code);
+                bank.push_back (std::move (i));
+            }
+        }
         favourites.clear(); ratings.clear();
         if (const auto xml = juce::parseXML (userFolder().getChildFile ("browser.xml")))
         {
@@ -329,10 +360,10 @@ namespace oz
         xml.writeTo (userFolder().getChildFile ("browser.xml"));
     }
 
-    // Eigene Presets über den Namen merken, die Nummer kann sich ändern
+    // Eigene und Pack-Presets über den Namen merken, die Nummer kann sich ändern
     static String metaId (const std::vector<PresetInfo>& bank, const String& code)
     {
-        for (auto& p : bank) if (p.code == code) return p.user ? "user:" + p.name : code;
+        for (auto& p : bank) if (p.code == code) return p.user ? "user:" + p.name : p.pack.isNotEmpty() ? "pack:" + p.pack + "/" + p.name : code;
         return code;
     }
     bool Processor::isFavourite (const String& code) const     { return favourites.contains (metaId (bank, code)); }
@@ -352,6 +383,7 @@ namespace oz
     int Processor::currentPreset() const
     {
         for (size_t i = 0; i < bank.size(); ++i) if (bank[i].code == curCode && bank[i].name == curName) return (int) i;
+        for (size_t i = 0; i < bank.size(); ++i) if ((bank[i].user || bank[i].pack.isNotEmpty()) && bank[i].name == curName && bank[i].code.upToFirstOccurrenceOf (" ", false, false) == curCode.upToFirstOccurrenceOf (" ", false, false)) return (int) i;
         return -1;
     }
 
@@ -367,7 +399,7 @@ namespace oz
         const auto& p = bank[(size_t) index];
         Patch next;
         if (p.make != nullptr) next = p.make();
-        else if (const auto xml = juce::parseXML (p.file)) next = patchFromXml (*xml);
+        else if (const auto xml = packs::parsePreset (p.file.loadFileAsString())) next = patchFromXml (*xml);
         else return;
         if (withUndo) checkpoint();
         setPatch (next, true);
@@ -380,7 +412,7 @@ namespace oz
         loadPreset (now < 0 ? 0 : ((now + delta) % n + n) % n);
     }
 
-    bool Processor::savePreset (const String& name, const String& category, const juce::StringArray& tags)
+    bool Processor::savePreset (const String& name, const String& category, const juce::StringArray& tags, const String& description)
     {
         const auto clean = juce::File::createLegalFileName (name.trim());
         if (clean.isEmpty()) return false;
@@ -388,11 +420,53 @@ namespace oz
         for (int i = 0; i < numParams; ++i) if (! defs()[(size_t) i].sound) p.v[(size_t) i] = defs()[(size_t) i].def;
         const auto xml = toXml (p);
         xml->setAttribute ("category", category); xml->setAttribute ("tags", tags.joinIntoString (","));
+        if (description.trim().isNotEmpty()) xml->setAttribute ("description", description.trim());
         userFolder().createDirectory();
-        if (! xml->writeTo (userFolder().getChildFile (clean + ".pbpreset"))) return false;
+        const auto file = userFolder().getChildFile (clean + ".pbpreset");
+        juce::TemporaryFile temp (file);
+        if (! xml->writeTo (temp.getFile())) return false;
+        if (file.existsAsFile()) file.moveToTrash();
+        if (! temp.overwriteTargetFileWithTemporary()) return false;
         readBank();
         for (auto& b : bank) if (b.user && b.name == clean) setCurrent (b.code, b.name);
         return true;
+    }
+
+    int Processor::findUserPreset (const String& name) const
+    {
+        const auto clean = juce::File::createLegalFileName (name.trim());
+        for (size_t i = 0; i < bank.size(); ++i) if (bank[i].user && bank[i].name.equalsIgnoreCase (clean)) return (int) i;
+        return -1;
+    }
+
+    Processor::Installed Processor::install (const juce::File& source)
+    {
+        if (source.hasFileExtension ("pbpreset"))
+        {
+            if (source.getSize() > 512 * 1024 || packs::parsePreset (source.loadFileAsString()) == nullptr) return {};
+            userFolder().createDirectory();
+            const auto to = source.getParentDirectory() == userFolder() ? source : userFolder().getNonexistentChildFile (source.getFileNameWithoutExtension(), ".pbpreset", false);
+            const bool ok = to == source || source.copyFileTo (to);
+            readBank();
+            return { ok, {}, to.getFileNameWithoutExtension() };
+        }
+        const auto pack = source.isDirectory() ? nullptr : packs::read (source);
+        if (pack == nullptr) return {};
+        packFolder().createDirectory();
+        const auto to = packFolder().getChildFile (pack->info.id + ".fhpack");
+        const bool ok = to == source || source.copyFileTo (to);
+        // Dasselbe Pack unter anderem Dateinamen würde sonst weiter gelten
+        if (ok) for (auto& p : packList) if (p.id == pack->info.id && p.file != to && p.file != source && ! p.file.isDirectory()) p.file.moveToTrash();
+        readBank();
+        return { ok, pack->info.id, pack->info.name };
+    }
+
+    bool Processor::removePack (const String& id)
+    {
+        bool ok = false;
+        for (auto& p : packList) if (p.id == id) ok = p.file.moveToTrash();
+        readBank();
+        return ok;
     }
 
     bool Processor::deletePreset (int index)
@@ -409,7 +483,7 @@ namespace oz
         {
             const auto& p = bank[(size_t) i];
             if (p.make != nullptr) return p.make();
-            const auto xml = juce::parseXML (p.file);
+            const auto xml = packs::parsePreset (p.file.loadFileAsString());
             return xml != nullptr ? patchFromXml (*xml) : defaultPatch();
         };
         if (a < 0 || b < 0 || a >= (int) bank.size() || b >= (int) bank.size()) return -1;
